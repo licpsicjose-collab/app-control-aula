@@ -185,6 +185,7 @@
     }
     .badge-sin-conexion { background: #fee2e2; color: #b91c1c; }
     .badge-sin-bateria { background: #fef3c7; color: #92400e; }
+    .badge-tiempo-inconsistente { background: #ede9fe; color: #5b21b6; }
     .btn-bateria.activo { background: #fef3c7; border-color: #f59e0b; }
 
     /* ✅ MEJORA 2: Indicador visual de pausa */
@@ -576,6 +577,15 @@ const UMBRAL_RECORDATORIO_RETARDO_MS = 300000; // 5 minutos
 // que el alumno envía normalmente (ver reportarAFirebase() en panel-alumno.html),
 // dejando margen para variaciones normales de red antes de mostrar la alerta.
 const UMBRAL_SIN_CONEXION_MS = 150000;
+
+// ✅ NUEVO — Alerta de tiempo inconsistente (puramente informativa, calculada
+// en el navegador del docente; no escribe nada en Firestore ni modifica
+// ninguna métrica). Un alumno no puede acumular más "permanencia + tiempo
+// fuera" que el tiempo real transcurrido desde que el docente inició la clase
+// (clases/{docenteUid}.inicio). Ambos lados se miden como diferencias de
+// Date.now() en un mismo dispositivo, así que un reloj mal puesto no afecta.
+// La tolerancia absorbe redondeos y deriva de temporizadores.
+const TOLERANCIA_TIEMPO_INCONSISTENTE_MS = 120000; // 2 minutos
 
 // ✅ NUEVO — Botón "💬 Enviar comentario" del header. Sin Firestore, sin
 // colecciones, sin autenticación: solo abre un enlace externo (mismo patrón
@@ -1190,11 +1200,24 @@ function renderAlumnos() {
             badgeConexion = `<div class="badge-conexion badge-sin-conexion">📡 Sin conexión hace ${minSinSenal} min</div>`;
         }
 
+        // ✅ NUEVO — Tiempo inconsistente: independiente del estado de conexión/batería
+        // (un alumno puede estar a la vez sin señal y con datos imposibles).
+        // Si la clase no trae un "inicio" numérico (clases anteriores), no se evalúa.
+        let badgeTiempoInconsistente = "";
+        if (datosClaseActual && Number.isFinite(Number(datosClaseActual.inicio))) {
+            let transcurridoClase = Date.now() - Number(datosClaseActual.inicio);
+            let tiempoRegistrado = (Number(a.tiempo) || 0) + (Number(a.tiempoFuera) || 0);
+            if (tiempoRegistrado > transcurridoClase + TOLERANCIA_TIEMPO_INCONSISTENTE_MS) {
+                badgeTiempoInconsistente = `<div class="badge-conexion badge-tiempo-inconsistente" title="La permanencia más el tiempo fuera suman más que el tiempo que lleva la clase. Los datos de este alumno no son posibles; conviene verificarlos.">⚠️ Tiempo inconsistente: ${formatearTiempoHumano(tiempoRegistrado)} registrados en ${formatearTiempoHumano(transcurridoClase)} de clase</div>`;
+            }
+        }
+
         html += `
             <div class="${claseTarjeta}">
                 <h3>${escaparHTML(a.nombre)} <span class="grupo-tag">${escaparHTML(a.grupo)}</span></h3>
                 <div class="estado-actual">Estatus: ${escaparHTML(a.estado) || 'Sin evaluación'}</div>
                 ${badgeConexion}
+                ${badgeTiempoInconsistente}
                 <div class="metricas">
                     ⏱️ <strong>Permanencia neta:</strong> ${tPermanencia}<br>
                     🚪 <strong>Salidas de la App:</strong> <span class="${a.salidas > 1 ? 'alerta-salida' : ''}">${a.salidas}</span><br>
